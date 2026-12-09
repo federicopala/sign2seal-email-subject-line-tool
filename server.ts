@@ -1,7 +1,16 @@
 import express from "express";
 import path from "path";
 import dotenv from "dotenv";
+import helmet from "helmet";
 import { GoogleGenAI, Type } from "@google/genai";
+import {
+  ALLOWED_EMAIL_TYPES,
+  ALLOWED_RECIPIENT_SEGMENTS,
+  ALLOWED_TONES,
+  TOPIC_MIN_LENGTH,
+  TOPIC_MAX_LENGTH,
+  CUSTOM_FIELD_MAX_LENGTH,
+} from "./src/constants";
 
 dotenv.config();
 
@@ -80,30 +89,110 @@ async function generateWithFallbackAndRetry(ai: GoogleGenAI, params: any, retrie
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.use(helmet());
+  app.use(express.json({ limit: "10kb" }));
 
   // API Routes FIRST
   app.get("/api/health", (req, res) => {
-    res.json({ 
-      status: "ok", 
-      time: new Date().toISOString(),
-      hasGeminiKey: !!process.env.GEMINI_API_KEY
-    });
+    res.json({ status: "ok" });
   });
 
   app.post("/api/generate", async (req, res) => {
     try {
-      const { emailType, recipientSegment, topic, tone, includeEmojis, customTone, customEmailType, customSegment } = req.body;
+      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+        return res.status(400).json({ error: "Invalid request payload." });
+      }
 
-      if (!topic || !emailType || !recipientSegment) {
-        return res.status(400).json({ error: "Email type, recipient segment, and topic are required." });
+      const {
+        emailType,
+        recipientSegment,
+        topic,
+        tone,
+        includeEmojis,
+        customTone,
+        customEmailType,
+        customSegment,
+      } = req.body;
+
+      if (typeof topic !== "string") {
+        return res.status(400).json({ error: "Topic is required." });
+      }
+      const trimmedTopic = topic.trim();
+      if (trimmedTopic.length < TOPIC_MIN_LENGTH || trimmedTopic.length > TOPIC_MAX_LENGTH) {
+        return res.status(400).json({
+          error: `Topic must be between ${TOPIC_MIN_LENGTH} and ${TOPIC_MAX_LENGTH} characters.`,
+        });
+      }
+
+      if (typeof emailType !== "string" || !ALLOWED_EMAIL_TYPES.includes(emailType)) {
+        return res.status(400).json({ error: "Invalid email type." });
+      }
+
+      if (typeof recipientSegment !== "string" || !ALLOWED_RECIPIENT_SEGMENTS.includes(recipientSegment)) {
+        return res.status(400).json({ error: "Invalid recipient segment." });
+      }
+
+      if (typeof tone !== "string" || !ALLOWED_TONES.includes(tone)) {
+        return res.status(400).json({ error: "Invalid tone." });
+      }
+
+      if (typeof includeEmojis !== "boolean") {
+        return res.status(400).json({ error: "includeEmojis must be a boolean." });
+      }
+
+      if (customEmailType !== undefined && typeof customEmailType !== "string") {
+        return res.status(400).json({ error: "Custom email type must be a string." });
+      }
+      const trimmedCustomEmailType = typeof customEmailType === "string" ? customEmailType.trim() : "";
+      if (
+        (typeof customEmailType === "string" && customEmailType.length > CUSTOM_FIELD_MAX_LENGTH) ||
+        trimmedCustomEmailType.length > CUSTOM_FIELD_MAX_LENGTH
+      ) {
+        return res.status(400).json({
+          error: `Custom email type must be ${CUSTOM_FIELD_MAX_LENGTH} characters or fewer.`,
+        });
+      }
+      if (emailType === "custom" && trimmedCustomEmailType.length === 0) {
+        return res.status(400).json({ error: "Custom email type is required." });
+      }
+
+      if (customSegment !== undefined && typeof customSegment !== "string") {
+        return res.status(400).json({ error: "Custom recipient segment must be a string." });
+      }
+      const trimmedCustomSegment = typeof customSegment === "string" ? customSegment.trim() : "";
+      if (
+        (typeof customSegment === "string" && customSegment.length > CUSTOM_FIELD_MAX_LENGTH) ||
+        trimmedCustomSegment.length > CUSTOM_FIELD_MAX_LENGTH
+      ) {
+        return res.status(400).json({
+          error: `Custom recipient segment must be ${CUSTOM_FIELD_MAX_LENGTH} characters or fewer.`,
+        });
+      }
+      if (recipientSegment === "custom" && trimmedCustomSegment.length === 0) {
+        return res.status(400).json({ error: "Custom recipient segment is required." });
+      }
+
+      if (customTone !== undefined && typeof customTone !== "string") {
+        return res.status(400).json({ error: "Custom tone must be a string." });
+      }
+      const trimmedCustomTone = typeof customTone === "string" ? customTone.trim() : "";
+      if (
+        (typeof customTone === "string" && customTone.length > CUSTOM_FIELD_MAX_LENGTH) ||
+        trimmedCustomTone.length > CUSTOM_FIELD_MAX_LENGTH
+      ) {
+        return res.status(400).json({
+          error: `Custom tone must be ${CUSTOM_FIELD_MAX_LENGTH} characters or fewer.`,
+        });
+      }
+      if (tone === "custom" && trimmedCustomTone.length === 0) {
+        return res.status(400).json({ error: "Custom tone is required." });
       }
 
       const ai = getAiClient();
 
-      const finalEmailType = emailType === "custom" ? customEmailType : emailType;
-      const finalSegment = recipientSegment === "custom" ? customSegment : recipientSegment;
-      const finalTone = tone === "custom" ? customTone : tone;
+      const finalEmailType = emailType === "custom" ? trimmedCustomEmailType : emailType;
+      const finalSegment = recipientSegment === "custom" ? trimmedCustomSegment : recipientSegment;
+      const finalTone = tone === "custom" ? trimmedCustomTone : tone;
 
       const systemInstruction = `You are an expert email marketer specializing in high-converting B2B and B2C SaaS, eCommerce, and corporate nurturing campaigns.
 Your goal is to generate 3 distinct A/B testing pairs of Email Subject Lines and Preview Texts.
@@ -114,7 +203,7 @@ Make sure the tone matches "${finalTone || 'professional and engaging'}".`;
       const prompt = `Generate 3 A/B test variants of email subject lines and preview texts for:
 - Email Type: ${finalEmailType}
 - Recipient Segment: ${finalSegment}
-- Main Topic / Offer / Core Message: ${topic}
+- Main Topic / Offer / Core Message: ${trimmedTopic}
 - Target Tone: ${finalTone || 'Professional & Engaging'}
 - Emojis: ${includeEmojis ? 'Allowed and encouraged where appropriate' : 'Strictly disabled (do not suggest or include emojis in the subject or preview)'}
 
@@ -172,7 +261,7 @@ Provide your response in JSON format matching the schema defined below.`;
       res.json(result);
     } catch (error: any) {
       console.error("Generation error:", error);
-      res.status(500).json({ error: error?.message || "An unexpected error occurred during copy generation." });
+      res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
 
@@ -181,19 +270,26 @@ Provide your response in JSON format matching the schema defined below.`;
     res.status(404).json({ error: `API route ${req.method} ${req.originalUrl} not found` });
   });
 
-  // Global error handling middleware to ensure all server errors are returned as JSON
-  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    console.error("Express global error handler caught:", err);
-    res.status(500).json({ 
-      error: err?.message || "An unexpected internal server error occurred." 
-    });
-  });
-
   // Serve built static files from the dist folder
   const distPath = path.join(process.cwd(), "dist");
   app.use(express.static(distPath));
   app.get("*", (req, res) => {
     res.sendFile(path.join(distPath, "index.html"));
+  });
+
+  // Global error handling middleware after all routes
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    if (err?.type === "entity.parse.failed") {
+      return res.status(400).json({ error: "Invalid request." });
+    }
+    if (err?.type === "entity.too.large") {
+      return res.status(413).json({ error: "Request too large." });
+    }
+    console.error("Express global error handler caught:", err);
+    return res.status(500).json({ error: "Something went wrong. Please try again." });
   });
 
   app.listen(PORT, "0.0.0.0", () => {

@@ -29,6 +29,10 @@ import {
   TONE_STYLES,
   PRESET_EXAMPLES
 } from "./types";
+import {
+  TOPIC_MAX_LENGTH,
+  CUSTOM_FIELD_MAX_LENGTH
+} from "./constants";
 
 const INITIAL_FORM: FormInput = {
   emailType: "welcome",
@@ -179,19 +183,21 @@ export default function App() {
       });
 
       if (!response.ok) {
-        let errMsg = "Generation request failed";
+        if (response.status === 403 || response.status === 429) {
+          setError("Too many requests. Please wait a minute and try again.");
+          return;
+        }
+        let errMsg = "Something went wrong. Please try again.";
         try {
           const errData = await response.json();
-          errMsg = errData.error || errMsg;
+          if (errData && typeof errData.error === "string" && errData.error.trim().length > 0) {
+            errMsg = errData.error;
+          }
         } catch {
-          try {
-            const rawText = await response.text();
-            if (rawText && rawText.length < 200) {
-              errMsg = rawText;
-            }
-          } catch {}
+          // Ignore non-JSON error responses and fall back to generic message
         }
-        throw new Error(errMsg);
+        setError(errMsg);
+        return;
       }
 
       const data: GenerationResponse = await response.json();
@@ -199,7 +205,7 @@ export default function App() {
       saveToHistory(data, form);
     } catch (err: any) {
       console.error(err);
-      setError(err?.message || "An error occurred while connecting to the copy generator server. Please ensure you have configured your GEMINI_API_KEY.");
+      setError("Could not reach the generator. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -371,6 +377,7 @@ export default function App() {
                     <input
                       id="custom-email-type-input"
                       type="text"
+                      maxLength={CUSTOM_FIELD_MAX_LENGTH}
                       placeholder="e.g. Abandoned Cart Recovery, Affiliate Promo"
                       value={form.customEmailType}
                       onChange={(e) => handleInputChange("customEmailType", e.target.value)}
@@ -401,6 +408,7 @@ export default function App() {
                     <input
                       id="custom-recipient-segment-input"
                       type="text"
+                      maxLength={CUSTOM_FIELD_MAX_LENGTH}
                       placeholder="e.g. Designers using Figma plugin, users inactive for 90 days"
                       value={form.customSegment}
                       onChange={(e) => handleInputChange("customSegment", e.target.value)}
@@ -431,6 +439,7 @@ export default function App() {
                     <input
                       id="custom-tone-input"
                       type="text"
+                      maxLength={CUSTOM_FIELD_MAX_LENGTH}
                       placeholder="e.g. Sophisticated, witty, rebellious"
                       value={form.customTone}
                       onChange={(e) => handleInputChange("customTone", e.target.value)}
@@ -451,6 +460,7 @@ export default function App() {
                   </div>
                   <textarea
                     id="topic-textarea"
+                    maxLength={TOPIC_MAX_LENGTH}
                     placeholder="Provide specific details about your campaign. E.g. Introducing automatic invoice tracking, 3 tips on styling lists, 20% off using promo code AUTUMN20..."
                     value={form.topic}
                     onChange={(e) => handleInputChange("topic", e.target.value)}
@@ -493,7 +503,10 @@ export default function App() {
                         key={tag}
                         type="button"
                         onClick={() => {
-                          handleInputChange("topic", form.topic + " " + tag);
+                          const next = form.topic + " " + tag;
+                          if (next.length <= TOPIC_MAX_LENGTH) {
+                            handleInputChange("topic", next);
+                          }
                         }}
                         className="text-[10px] bg-neutral-900 border border-brand/20 text-brand hover:bg-brand/20 px-2 py-0.5 rounded font-mono font-semibold transition-colors cursor-pointer"
                       >
