@@ -1,3 +1,4 @@
+// Keep these allowlists and limits in sync with server.ts
 export const EMAIL_TYPES = [
   { value: "welcome", label: "Welcome / Onboarding Email" },
   { value: "newsletter", label: "Newsletter / Weekly Digest" },

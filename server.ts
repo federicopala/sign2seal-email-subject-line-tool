@@ -3,16 +3,43 @@ import path from "path";
 import dotenv from "dotenv";
 import helmet from "helmet";
 import { GoogleGenAI, Type } from "@google/genai";
-import {
-  ALLOWED_EMAIL_TYPES,
-  ALLOWED_RECIPIENT_SEGMENTS,
-  ALLOWED_TONES,
-  TOPIC_MIN_LENGTH,
-  TOPIC_MAX_LENGTH,
-  CUSTOM_FIELD_MAX_LENGTH,
-} from "./src/constants";
 
 dotenv.config();
+
+// Keep these allowlists and limits in sync with src/constants.ts
+const ALLOWED_EMAIL_TYPES: readonly string[] = [
+  "welcome",
+  "newsletter",
+  "nurturing",
+  "product_launch",
+  "promotional",
+  "educational",
+  "reengagement",
+  "event_webinar",
+  "feedback_survey",
+  "custom",
+];
+const ALLOWED_RECIPIENT_SEGMENTS: readonly string[] = [
+  "new_leads",
+  "free_trial",
+  "active_customers",
+  "inactive_users",
+  "vip_buyers",
+  "subscribers",
+  "custom",
+];
+const ALLOWED_TONES: readonly string[] = [
+  "professional",
+  "friendly",
+  "bold_urgent",
+  "curious",
+  "humorous",
+  "minimalist",
+  "custom",
+];
+const TOPIC_MIN_LENGTH = 1;
+const TOPIC_MAX_LENGTH = 1000;
+const CUSTOM_FIELD_MAX_LENGTH = 80;
 
 const isProd = process.env.NODE_ENV === "production";
 const PORT = 3000;
